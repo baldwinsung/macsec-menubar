@@ -1,0 +1,246 @@
+// MacSecMenuBar
+// Created with assistance from Claude (https://claude.ai) by Anthropic.
+// MIT License — see LICENSE file for details.
+//
+// What this Mac is connected to and what is talking to it: the network and
+// router (DHCP), sockets listening, connections, logged-in users.
+
+import Foundation
+
+struct Socket: Hashable {
+    let proto: String      // tcp4 / tcp6 / tcp46 / udp4 ...
+    let localHost: String  // "*", "127.0.0.1", "192.168.1.23", "::1"
+    let localPort: Int
+    let remoteHost: String
+    let remotePort: Int
+    let state: String      // LISTEN, ESTABLISHED, "" for udp
+
+    var isLoopback: Bool { Socket.loopback(localHost) }
+    static func loopback(_ h: String) -> Bool {
+        h.hasPrefix("127.") || h == "::1" || h.hasPrefix("fe80::1%lo") || h == "localhost"
+    }
+
+    /// netstat prints "192.168.1.5.52344", "*.22", "fe80::1%lo0.631": the port is after the last dot.
+    static func split(_ s: String) -> (String, Int)? {
+        guard let dot = s.lastIndex(of: ".") else { return nil }
+        let host = String(s[..<dot])
+        let port = String(s[s.index(after: dot)...])
+        if port == "*" { return (host, 0) }
+        guard let p = Int(port) else { return nil }
+        return (host, p)
+    }
+}
+
+/// Well-known macOS sharing services, by listening port.
+let knownServices: [Int: String] = [
+    22: "Remote Login (SSH)", 88: "Kerberos (Screen Sharing / Back to My Mac)",
+    445: "File Sharing (SMB)", 548: "File Sharing (AFP)", 631: "Printer Sharing (CUPS)",
+    3283: "Remote Management (ARD)", 5900: "Screen Sharing (VNC)",
+    5000: "AirPlay Receiver", 7000: "AirPlay Receiver", 3689: "Media Sharing (DAAP)",
+    5353: "Bonjour (mDNS)", 137: "NetBIOS", 138: "NetBIOS", 139: "NetBIOS",
+]
+
+enum Net {
+    // MARK: sockets
+
+    static func tcpSockets() -> [Socket] { parseNetstat(Shell.lines("/usr/sbin/netstat", ["-an", "-p", "tcp"]), udp: false) }
+    static func udpSockets() -> [Socket] { parseNetstat(Shell.lines("/usr/sbin/netstat", ["-an", "-p", "udp"]), udp: true) }
+
+    static func parseNetstat(_ lines: [String], udp: Bool) -> [Socket] {
+        lines.compactMap { line in
+            let f = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+            guard f.count >= 5, f[0].hasPrefix(udp ? "udp" : "tcp"),
+                  let l = Socket.split(f[3]), let r = Socket.split(f[4]) else { return nil }
+            return Socket(proto: f[0], localHost: l.0, localPort: l.1, remoteHost: r.0, remotePort: r.1,
+                          state: udp ? "" : (f.count > 5 ? f[5] : ""))
+        }
+    }
+
+    /// Port -> process names, from lsof. Without root lsof sees only this
+    /// user's processes; system services show as "(system)".
+    static func processNames(_ args: [String]) -> [Int: Set<String>] {
+        var out: [Int: Set<String>] = [:]
+        for line in Shell.lines("/usr/sbin/lsof", ["-nP"] + args).dropFirst() {
+            let f = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+            guard f.count >= 9 else { continue }
+            // NAME is "*:7000 (LISTEN)" or "192.168.1.23:52344->1.2.3.4:443 (ESTABLISHED)"
+            let name = f[8].split(separator: "-").first.map(String.init) ?? f[8]
+            if let c = name.lastIndex(of: ":"), let port = Int(name[name.index(after: c)...]) {
+                out[port, default: []].insert(f[0].replacingOccurrences(of: "\\x20", with: " "))
+            }
+        }
+        return out
+    }
+
+    // MARK: users
+
+    /// `who`: console and terminal sessions; remote ones end in "(host)".
+    static func sessions() -> [(line: String, remote: String?)] {
+        Shell.lines("/usr/bin/who").map { l in
+            if let o = l.lastIndex(of: "("), l.hasSuffix(")") {
+                let host = String(l[l.index(after: o)..<l.index(before: l.endIndex)])
+                return (l, host.isEmpty ? nil : host)
+            }
+            return (l, nil)
+        }
+    }
+
+    // MARK: network / router
+
+    struct Link {
+        var interface = ""      // en0
+        var port = ""           // Wi-Fi, iPhone USB, Thunderbolt Ethernet
+        var ip = ""
+        var gateway = ""
+        var gatewayMAC = ""
+        var dhcpServer = ""
+        var dns: [String] = []
+        var domain = ""
+        var leaseSeconds = 0
+        var routerTitle = ""    // <title> of the router's web page
+        var publicIP = ""
+
+        var summary: String {
+            guard !ip.isEmpty else { return "No network" }
+            return "\(port.isEmpty ? interface : port) · \(ip) via \(gateway.isEmpty ? "?" : gateway)"
+        }
+        var routerName: String {
+            if !routerTitle.isEmpty { return routerTitle }
+            if !domain.isEmpty { return domain }
+            return gateway.isEmpty ? "unknown" : gateway
+        }
+        var isLikelyHotspot: Bool {
+            let t = (routerTitle + " " + domain + " " + port).lowercased()
+            return ["mifi", "hotspot", "jetpack", "inseego", "iphone", "android", "nighthawk m", "orbic"].contains { t.contains($0) }
+        }
+    }
+
+    static func link(fetchRouter: Bool, fetchPublicIP: Bool) -> Link {
+        var k = Link()
+        for l in Shell.lines("/sbin/route", ["-n", "get", "default"]) {
+            if l.hasPrefix("gateway:") { k.gateway = l.dropFirst(8).trimmingCharacters(in: .whitespaces) }
+            if l.hasPrefix("interface:") { k.interface = l.dropFirst(10).trimmingCharacters(in: .whitespaces) }
+        }
+        guard !k.interface.isEmpty else { return k }
+        k.ip = Shell.run("/usr/sbin/ipconfig", ["getifaddr", k.interface]).trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // "Hardware Port: Wi-Fi" is followed by "Device: en0"
+        var lastPort = ""
+        for l in Shell.lines("/usr/sbin/networksetup", ["-listallhardwareports"]) {
+            if l.hasPrefix("Hardware Port:") { lastPort = l.dropFirst(14).trimmingCharacters(in: .whitespaces) }
+            if l == "Device: \(k.interface)" { k.port = lastPort }
+        }
+        if k.port.isEmpty && k.interface.hasPrefix("utun") { k.port = "VPN tunnel" }
+
+        for l in Shell.lines("/usr/sbin/ipconfig", ["getpacket", k.interface]) {
+            func val() -> String { l.split(separator: ":", maxSplits: 1).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? "" }
+            if l.hasPrefix("server_identifier") { k.dhcpServer = val() }
+            if l.hasPrefix("domain_name_server") { k.dns = val().trimmingCharacters(in: CharacterSet(charactersIn: "{}")).components(separatedBy: ", ") }
+            if l.hasPrefix("domain_name (") { k.domain = val() }
+            if l.hasPrefix("lease_time") { k.leaseSeconds = Int(val().replacingOccurrences(of: "0x", with: ""), radix: 16) ?? 0 }
+        }
+        if !k.gateway.isEmpty {
+            // "? (192.168.1.1) at aa:bb:cc:dd:ee:ff on en0 ifscope [ethernet]"
+            let a = Shell.run("/usr/sbin/arp", ["-n", k.gateway]).split(separator: " ").map(String.init)
+            if let i = a.firstIndex(of: "at"), i + 1 < a.count { k.gatewayMAC = a[i + 1] }
+        }
+        if fetchRouter && !k.gateway.isEmpty { k.routerTitle = routerTitle(k.gateway) }
+        if fetchPublicIP { k.publicIP = publicIP() }
+        return k
+    }
+
+    /// The router's own web page title (e.g. "Verizon MiFi"). Direct, no
+    /// proxy; needs Local Network permission on macOS 15+.
+    static func routerTitle(_ gw: String) -> String {
+        guard let url = URL(string: "http://\(gw)/") else { return "" }
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.connectionProxyDictionary = [:]
+        cfg.timeoutIntervalForRequest = 3
+        var title = ""
+        let sem = DispatchSemaphore(value: 0)
+        URLSession(configuration: cfg).dataTask(with: url) { data, _, _ in
+            defer { sem.signal() }
+            guard let d = data, let html = String(data: d.prefix(65536), encoding: .utf8) ?? String(data: d.prefix(65536), encoding: .isoLatin1),
+                  let a = html.range(of: "<title>", options: .caseInsensitive),
+                  let b = html.range(of: "</title>", options: .caseInsensitive, range: a.upperBound..<html.endIndex) else { return }
+            title = html[a.upperBound..<b.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        }.resume()
+        _ = sem.wait(timeout: .now() + 5)
+        return String(title.prefix(80))
+    }
+
+    static let publicIPURL = URL(string: "https://myip.baldwinsung.com/")!
+
+    /// Public IP as the internet sees this Mac (system proxy settings apply).
+    static func publicIP() -> String {
+        var ip = ""
+        let sem = DispatchSemaphore(value: 0)
+        var req = URLRequest(url: publicIPURL, timeoutInterval: 6)
+        req.setValue("MacSecMenuBar", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            defer { sem.signal() }
+            if let d = data { ip = String(decoding: d.prefix(64), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
+        }.resume()
+        _ = sem.wait(timeout: .now() + 8)
+        return ip
+    }
+
+    /// Other devices this Mac has talked to on the local network (ARP cache).
+    static func neighbors(interface: String, excluding: Set<String>) -> [(ip: String, mac: String)] {
+        Shell.lines("/usr/sbin/arp", ["-an"]).compactMap { l in
+            let a = l.split(separator: " ").map(String.init)
+            guard a.count >= 6, let i = a.firstIndex(of: "at"), i + 1 < a.count, a.contains("on"),
+                  let on = a.firstIndex(of: "on"), on + 1 < a.count, a[on + 1] == interface else { return nil }
+            let ip = a[1].trimmingCharacters(in: CharacterSet(charactersIn: "()"))
+            let mac = a[i + 1]
+            if mac.contains("incomplete") || mac == "ff:ff:ff:ff:ff:ff" || ip.hasSuffix(".255")
+                || ip.hasPrefix("224.") || ip.hasPrefix("239.") || ip.hasPrefix("169.254.") || excluding.contains(ip) { return nil }
+            return (ip, mac)
+        }
+    }
+
+    /// Connected VPNs configured in System Settings.
+    static func vpns() -> [String] {
+        Shell.lines("/usr/sbin/scutil", ["--nc", "list"]).filter { $0.contains("(Connected)") }.map { l in
+            if let q = l.firstIndex(of: "\""), let e = l[l.index(after: q)...].firstIndex(of: "\"") {
+                return String(l[l.index(after: q)..<e])
+            }
+            return l
+        }
+    }
+}
+
+/// The quick snapshot behind the menu (no router or web fetch unless asked).
+struct Snapshot {
+    var link = Net.Link()
+    var listeningOpen: [Socket] = []     // TCP LISTEN not on loopback
+    var listeningLocal = 0
+    var inbound: [Socket] = []           // ESTABLISHED to one of our listening ports, from off-host
+    var outboundCount = 0
+    var remoteSessions: [String] = []
+    var firewallOn: Bool?
+    var stealthOn: Bool?
+
+    var problems: Int {
+        (firewallOn == false ? 1 : 0) + inbound.count + remoteSessions.count
+    }
+
+    static func take(fetchRouter: Bool, fetchPublicIP: Bool) -> Snapshot {
+        var s = Snapshot()
+        s.link = Net.link(fetchRouter: fetchRouter, fetchPublicIP: fetchPublicIP)
+        let tcp = Net.tcpSockets()
+        let listen = tcp.filter { $0.state == "LISTEN" }
+        s.listeningOpen = Array(Set(listen.filter { !$0.isLoopback }.map { Socket(proto: "tcp", localHost: $0.localHost, localPort: $0.localPort, remoteHost: "*", remotePort: 0, state: "LISTEN") }))
+            .sorted { $0.localPort < $1.localPort }
+        s.listeningLocal = Set(listen.filter { $0.isLoopback }.map(\.localPort)).count
+        let ports = Set(listen.map(\.localPort))
+        let est = tcp.filter { $0.state == "ESTABLISHED" && !Socket.loopback($0.remoteHost) }
+        s.inbound = est.filter { ports.contains($0.localPort) && !ports.contains($0.remotePort) }
+        s.outboundCount = est.count - s.inbound.count
+        s.remoteSessions = Net.sessions().compactMap { $0.remote.map { r in "\($0.line.split(separator: " ").first ?? "?") from \(r)" } }
+        let fw = Security.firewall()
+        s.firewallOn = fw.on
+        s.stealthOn = fw.stealth
+        return s
+    }
+}
