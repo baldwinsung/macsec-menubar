@@ -237,7 +237,9 @@ struct Snapshot {
         let est = tcp.filter { $0.state == "ESTABLISHED" && !Socket.loopback($0.remoteHost) }
         s.inbound = est.filter { ports.contains($0.localPort) && !ports.contains($0.remotePort) }
         s.outboundCount = est.count - s.inbound.count
-        s.remoteSessions = Net.sessions().compactMap { $0.remote.map { r in "\($0.line.split(separator: " ").first ?? "?") from \(r)" } }
+        s.remoteSessions = Net.sessions().compactMap { sess in
+            sess.remote.map { r in "\(sess.line.split(separator: " ").first ?? "?") from \(r)" }
+        }
         let fw = Security.firewall()
         s.firewallOn = fw.on
         s.stealthOn = fw.stealth
