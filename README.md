@@ -1,46 +1,101 @@
-# macsec-menubar
+# 🛡️ MacSecMenuBar
 
-A menu bar app that answers "is my Mac safe on this network?" at a glance, and runs a full read-only security check on demand. Built for travelling: hotel Wi-Fi, a MiFi hotspot, a phone tether.
+**Is my Mac safe on this network?** A tiny native macOS menu bar app that
+answers that at a glance, and runs a full **read-only** security check
+whenever you ask.
 
-## The menu
+Built for travelling: hotel Wi-Fi, airport lounges, a MiFi hotspot, a phone
+tether. Join a network, glance at the shield, and you know:
+
+- 📡 **Where you are**: which network, your IP, the router or hotspot by
+  name and MAC, and the public IP the internet sees.
+- 👂 **What's listening**: every port other devices on this network could
+  connect to, and which app or macOS service owns it.
+- 🔌 **Who's connected**: incoming connections, remote logins, and how many
+  outgoing connections your apps hold.
+- 🔥 **Your defences**: firewall and stealth mode, right in the menu.
+
+The shield gets an exclamation mark ⚠︎ when the firewall is off, something
+is connected **in**, or someone is logged in remotely.
+
+> ⚠️ **Disclaimer:** This software is provided "as is", without warranty of any kind. The author(s) are not liable for any damages or issues arising from the use of this software. Use at your own risk. See [LICENSE](LICENSE) for full details.
+
+> 🤖 **AI Disclosure:** This project was created with assistance from [Claude](https://claude.ai) by Anthropic.
+
+---
+
+<img src="screenshots/macsec-menubar.png" width="460" alt="Mock-up of the menu: network, router, public IP, listening ports, connections and firewall state (made-up values)">
+
+## Install / upgrade
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/baldwinsung/macsec-menubar/main/install.sh | bash
+```
+
+Downloads the latest [release](https://github.com/baldwinsung/macsec-menubar/releases),
+checks its SHA-256, quits the running app, installs to `/Applications` and
+opens it. **Help → Check for Updates…** does the same from the menu.
+
+From source (needs Xcode command line tools: `xcode-select --install`):
+`git clone https://github.com/baldwinsung/macsec-menubar.git && cd macsec-menubar && ./build.sh`
+
+## 🔍 Run Security Check… (⌘R)
+
+Opens a report you can copy or re-run, in six parts. Every ⚠️ and ❌ comes
+with a numbered, plain-English suggestion at the end.
+
+| | Section | What it checks |
+|---|---|---|
+| 📡 | **1. Network** | Interface, this Mac's IP, router IP + MAC + name, DHCP server and lease, DNS, public IP, VPN, other devices seen on the network (ARP) |
+| 👂 | **2. Listening** | Each TCP port open to the network, with the app or macOS service behind it (Remote Login, Screen Sharing, File Sharing, AirPlay…); ports on this Mac only; UDP |
+| 🔌 | **3. Who is connected** | Incoming connections, local and remote login sessions, outgoing connections and the apps holding them |
+| 🔒 | **4. macOS protection** | Firewall + stealth + block-all, FileVault, SIP, Gatekeeper, automatic security responses (XProtect), macOS version, password after sleep |
+| 📣 | **5. Sharing and discoverability** | AirDrop, guest user, automatic login, sharing services listening |
+| 🚀 | **6. Starts automatically** | Non-Apple launch agents and daemons |
+
+## 📋 The menu, line by line
+
+It refreshes every 60 seconds.
 
 | Line | Where it comes from |
 |---|---|
 | Network: Wi-Fi · 192.168.1.23 via 192.168.1.1 | default route, `ipconfig getifaddr`, `networksetup -listallhardwareports` |
-| Router: Verizon MiFi (hotspot) · aa:bb:… | the router's own web page title, DHCP domain, `arp` |
+| Router: … (hotspot) · aa:bb:… | the router's own web page title, DHCP domain, `arp` |
 | Public IP | https://myip.baldwinsung.com (through the system proxy settings) |
-| Listening on the network: N ports | `netstat -an -p tcp` LISTEN sockets not on 127.0.0.1 / ::1 |
+| Listening on the network | `netstat -an -p tcp` LISTEN sockets not on 127.0.0.1 / ::1 |
 | Incoming connections | ESTABLISHED sockets to one of those listening ports, from another machine |
 | Logged in remotely | `who` sessions with a remote host |
 | Outgoing connections | the other ESTABLISHED sockets |
-| Firewall: on, stealth on | `socketfilterfw` |
+| Firewall | `socketfilterfw` |
 
-It refreshes every 60 s. The shield icon gets an exclamation mark when the firewall is off, something is connected in, or someone is logged in remotely.
+**Copy Summary** (⌘C) puts those lines on the clipboard, handy for pasting
+into a chat or a ticket.
 
-**Run Security Check…** opens a report (Copy Report, Run Again) in six parts:
+## 👀 Read-only, by design
 
-1. **Network**: interface, this Mac's IP, router IP + MAC + name, DHCP server and lease, DNS, public IP, VPN, other devices seen on the network (ARP).
-2. **Listening**: each TCP port open to the network with the app (yours) or "(system service)" and the macOS service it belongs to (Remote Login, Screen Sharing, File Sharing, AirPlay…), ports on this Mac only, UDP.
-3. **Who is connected**: incoming connections, local and remote login sessions, outgoing connection count and your apps that have them.
-4. **macOS protection**: firewall + stealth + block-all, FileVault, SIP, Gatekeeper, automatic security responses (XProtect), macOS version, password after sleep.
-5. **Sharing and discoverability**: AirDrop, guest user, automatic login, sharing services listening.
-6. **Starts automatically**: non-Apple launch agents and daemons.
+It **changes nothing** and **never asks for an admin password**. It only
+reads what macOS already shows any user: `netstat`, `lsof`, `ifconfig`,
+`socketfilterfw`, `fdesetup`, `csrutil`, `spctl` and friends.
 
-Every warning comes with a numbered suggestion at the end of the report.
+- As a normal user, `lsof` sees only your own processes, so system services
+  are labelled "(system service)".
+- macOS may ask for **Local Network** access the first time. That's only to
+  read the router's web page title, so it can tell you *which* hotspot you're on.
 
-## Read-only
+Fixing what it finds is up to you. For example, the most common finding:
 
-It changes nothing and never asks for an admin password. As a normal user, `lsof` sees only your own processes, so system services are labelled "(system service)". macOS may ask for **Local Network** access the first time: that's for reading the router's web page title.
-
-## Install
-
-```
-curl -fsSL https://raw.githubusercontent.com/baldwinsung/macsec-menubar/main/install.sh | bash
+```bash
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on --setstealthmode on
 ```
 
-It downloads the latest release, checks its SHA-256, installs to /Applications and opens it. Or build from source (Xcode command line tools): `./build.sh`.
+## 🔧 Builds and releases
 
-Releases are built by GitHub Actions on every push to main (`v<VERSION>.<commit count>`), signed with the same self-signed certificate as the other menu bar apps. **Help → Check for Updates** installs the latest release.
+GitHub Actions builds every push to `main` on macOS (`v<VERSION>.<commit count>`),
+signed with the same self-signed certificate as the other menu bar apps.
+
+More menu bar apps: [proxy-menubar](https://github.com/baldwinsung/proxy-menubar),
+[toner-menubar](https://github.com/baldwinsung/toner-menubar),
+[windowlayout-menubar](https://github.com/baldwinsung/windowlayout-menubar).
 
 ## License
 
