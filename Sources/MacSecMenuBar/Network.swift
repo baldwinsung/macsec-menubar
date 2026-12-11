@@ -53,7 +53,7 @@ enum Net {
         let socks = parseNetstat(ns.lines, udp: false)
         if !socks.isEmpty { return TCPRead(sockets: socks) }
         let nsWhy = ns.describe + (ns.error == nil && !ns.out.isEmpty ? ": " + String(ns.out.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)) : "")
-        let lo = Shell.exec("/usr/sbin/lsof", ["-nP", "-iTCP"])
+        let lo = Shell.exec("/usr/sbin/lsof", ["-nP", "+c", "0", "-iTCP"])
         let lsocks = parseLsof(lo.lines, udp: false)
         if !lsocks.isEmpty { return TCPRead(sockets: lsocks, diag: "netstat gave nothing (\(nsWhy)); showing lsof, your own apps only") }
         return TCPRead(diag: "netstat: \(nsWhy); lsof: \(lo.describe)")
@@ -61,7 +61,7 @@ enum Net {
     static func tcpSockets() -> [Socket] { tcpRead().sockets }
     static func udpSockets() -> [Socket] {
         let s = parseNetstat(Shell.lines("/usr/sbin/netstat", ["-an", "-p", "udp"]), udp: true)
-        return s.isEmpty ? parseLsof(Shell.lines("/usr/sbin/lsof", ["-nP", "-iUDP"]), udp: true) : s
+        return s.isEmpty ? parseLsof(Shell.lines("/usr/sbin/lsof", ["-nP", "+c", "0", "-iUDP"]), udp: true) : s
     }
 
     /// lsof -nP -iTCP: COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME [(STATE)],
@@ -107,7 +107,7 @@ enum Net {
     /// user's processes; system services show as "(system)".
     static func processNames(_ args: [String]) -> [Int: Set<String>] {
         var out: [Int: Set<String>] = [:]
-        for line in Shell.lines("/usr/sbin/lsof", ["-nP"] + args).dropFirst() {
+        for line in Shell.lines("/usr/sbin/lsof", ["-nP", "+c", "0"] + args).dropFirst() {
             let f = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
             guard f.count >= 9 else { continue }
             // NAME is "*:7000 (LISTEN)" or "192.168.1.23:52344->1.2.3.4:443 (ESTABLISHED)"

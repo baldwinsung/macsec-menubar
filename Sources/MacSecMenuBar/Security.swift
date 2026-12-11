@@ -66,9 +66,14 @@ enum Security {
         return (flag("--getglobalstate"), flag("--getstealthmode"), flag("--getblockall"))
     }
 
+    /// nil when the key isn't set (defaults exits non-zero and prints
+    /// "Could not find key ..." on macOS 27, "does not exist" before).
     static func defaultsRead(_ domain: String, _ key: String) -> String? {
-        let s = Shell.run("/usr/bin/defaults", ["read", domain, key]).trimmingCharacters(in: .whitespacesAndNewlines)
-        return s.isEmpty || s.contains("does not exist") ? nil : s
+        let r = Shell.exec("/usr/bin/defaults", ["read", domain, key])
+        let s = r.out.trimmingCharacters(in: .whitespacesAndNewlines)
+        if r.error != nil || r.status != 0 || s.isEmpty { return nil }
+        if s.contains("does not exist") || s.contains("Could not find") || s.hasPrefix("Error") { return nil }
+        return s
     }
 
     static func run() -> Report {
@@ -120,7 +125,7 @@ enum Security {
             }
         }
         r.add(.info, "\(snap.listeningLocal) port\(snap.listeningLocal == 1 ? "" : "s") listen on this Mac only (127.0.0.1 / ::1): not reachable from the network")
-        let udp = Set(Net.udpSockets().filter { !$0.isLoopback && $0.remoteHost == "*" }.map(\.localPort)).sorted()
+        let udp = Set(Net.udpSockets().filter { !$0.isLoopback && $0.remoteHost == "*" && $0.localPort > 0 }.map(\.localPort)).sorted()
         if !udp.isEmpty {
             r.add(.info, "UDP ports open: " + udp.prefix(15).map { p in knownServices[p].map { "\(p) (\($0))" } ?? "\(p)" }.joined(separator: ", ") + (udp.count > 15 ? ", …" : ""))
         }
@@ -184,11 +189,22 @@ enum Security {
         let build = Shell.run("/usr/bin/sw_vers", ["-buildVersion"]).trimmingCharacters(in: .whitespacesAndNewlines)
         r.add(.info, "macOS \(os) (\(build))")
 
+        // sysadminctl logs to stderr with a timestamp prefix, e.g.
+        // "2026-12-11 09:59:17.661 sysadminctl[13317:136607] screenlock delay is 300 seconds".
         let lock = Shell.run("/usr/sbin/sysadminctl", ["-screenLock", "status"]).lowercased()
+        let lockFix = "Require a password immediately after sleep or screen saver: System Settings → Lock Screen."
         if lock.contains("immediate") { r.add(.ok, "Password after sleep / screen saver: immediately") }
-        else if lock.contains("is off") { r.add(.fail, "Password after sleep / screen saver: OFF", fix: "Require a password immediately after sleep: System Settings → Lock Screen.") }
-        else if let line = lock.split(separator: "\n").first(where: { $0.contains("screenlock") }) {
-            r.add(.warn, "Screen lock: \(line.trimmingCharacters(in: .whitespaces))", fix: "Require a password immediately after sleep or screen saver: System Settings → Lock Screen.")
+        else if lock.contains("is off") || lock.contains("is disabled") { r.add(.fail, "Password after sleep / screen saver: OFF", fix: lockFix) }
+        else if let m = lock.range(of: #"delay is (\d+) seconds"#, options: .regularExpression),
+                let secs = Int(lock[m].filter(\.isNumber)) {
+            if secs == 0 { r.add(.ok, "Password after sleep / screen saver: immediately") }
+            else {
+                let when = secs % 60 == 0 ? "\(secs / 60) min" : "\(secs) s"
+                r.add(.warn, "Password after sleep / screen saver: after \(when)", fix: lockFix)
+            }
+        } else if let line = lock.split(separator: "\n").first(where: { $0.contains("screenlock") }) {
+            let msg = line.components(separatedBy: "] ").last ?? String(line)
+            r.add(.warn, "Screen lock: \(msg.trimmingCharacters(in: .whitespaces))", fix: lockFix)
         }
 
         // 5. Sharing and discoverability
