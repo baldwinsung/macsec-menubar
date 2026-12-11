@@ -43,20 +43,55 @@ let knownServices: [Int: String] = [
 enum Net {
     // MARK: sockets
 
-    static func tcpSockets() -> [Socket] { tcpRead().sockets }
-
-    /// TCP sockets plus what netstat actually returned, so an empty result can
-    /// be told apart from "no connections" (1.0.2 showed 0 on macOS 27.2.1).
-    struct TCPRead { var sockets: [Socket] = []; var lines = 0; var status: Int32 = 0; var sample = "" }
+    /// TCP sockets plus where they came from, so an empty result can be told
+    /// apart from "no connections" (1.0.2 and 1.1 showed 0 on macOS 27.2.1).
+    /// netstat first (sees every process); if it gives nothing, lsof, which
+    /// without root sees only this user's processes.
+    struct TCPRead { var sockets: [Socket] = []; var diag = "" }
     static func tcpRead() -> TCPRead {
-        let out = Shell.run("/usr/sbin/netstat", ["-an", "-p", "tcp"])
-        let status = Shell.lastStatus
-        let lines = out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        let socks = parseNetstat(lines, udp: false)
-        return TCPRead(sockets: socks, lines: lines.count, status: status,
-                       sample: String(out.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160)))
+        let ns = Shell.exec("/usr/sbin/netstat", ["-an", "-p", "tcp"])
+        let socks = parseNetstat(ns.lines, udp: false)
+        if !socks.isEmpty { return TCPRead(sockets: socks) }
+        let nsWhy = ns.describe + (ns.error == nil && !ns.out.isEmpty ? ": " + String(ns.out.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)) : "")
+        let lo = Shell.exec("/usr/sbin/lsof", ["-nP", "-iTCP"])
+        let lsocks = parseLsof(lo.lines, udp: false)
+        if !lsocks.isEmpty { return TCPRead(sockets: lsocks, diag: "netstat gave nothing (\(nsWhy)); showing lsof, your own apps only") }
+        return TCPRead(diag: "netstat: \(nsWhy); lsof: \(lo.describe)")
     }
-    static func udpSockets() -> [Socket] { parseNetstat(Shell.lines("/usr/sbin/netstat", ["-an", "-p", "udp"]), udp: true) }
+    static func tcpSockets() -> [Socket] { tcpRead().sockets }
+    static func udpSockets() -> [Socket] {
+        let s = parseNetstat(Shell.lines("/usr/sbin/netstat", ["-an", "-p", "udp"]), udp: true)
+        return s.isEmpty ? parseLsof(Shell.lines("/usr/sbin/lsof", ["-nP", "-iUDP"]), udp: true) : s
+    }
+
+    /// lsof -nP -iTCP: COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME [(STATE)],
+    /// NAME "*:22", "[::1]:631" or "10.0.0.5:52344->1.2.3.4:443".
+    static func parseLsof(_ lines: [String], udp: Bool) -> [Socket] {
+        func endpoint(_ s: Substring) -> (String, Int)? {
+            guard let c = s.lastIndex(of: ":") else { return nil }
+            let host = String(s[..<c]).trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            let port = String(s[s.index(after: c)...])
+            if port == "*" { return (host, 0) }
+            guard let p = Int(port) else { return nil }
+            return (host, p)
+        }
+        return lines.dropFirst().compactMap { line in
+            let f = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+            let want = udp ? "UDP" : "TCP"
+            guard f.count >= 9, f[7] == want else { return nil }
+            let ends = f[8].components(separatedBy: "->")
+            guard let l = endpoint(Substring(ends[0])) else { return nil }
+            var rem: (String, Int) = ("*", 0)
+            if ends.count > 1 {
+                guard let r = endpoint(Substring(ends[1])) else { return nil }
+                rem = r
+            }
+            let state = f.count > 9 ? f[9].trimmingCharacters(in: CharacterSet(charactersIn: "()")) : ""
+            let fam = f[4] == "IPv6" ? "6" : "4"
+            return Socket(proto: (udp ? "udp" : "tcp") + fam, localHost: l.0, localPort: l.1,
+                          remoteHost: rem.0, remotePort: rem.1, state: udp ? "" : state)
+        }
+    }
 
     static func parseNetstat(_ lines: [String], udp: Bool) -> [Socket] {
         lines.compactMap { line in
@@ -229,7 +264,7 @@ struct Snapshot {
     var listeningLocal = 0
     var inbound: [Socket] = []           // ESTABLISHED to one of our listening ports, from off-host
     var outboundCount = 0
-    var tcpDiag = ""                     // non-empty when netstat gave no TCP sockets
+    var tcpDiag = ""                     // non-empty when netstat gave no TCP sockets (says what was used instead)
     var remoteSessions: [String] = []
     var firewallOn: Bool?
     var stealthOn: Bool?
@@ -242,7 +277,7 @@ struct Snapshot {
         var s = Snapshot()
         s.link = Net.link(fetchRouter: fetchRouter, fetchPublicIP: fetchPublicIP)
         let read = Net.tcpRead()
-        s.tcpDiag = read.sockets.isEmpty ? "netstat exit \(read.status), \(read.lines) lines" + (read.sample.isEmpty ? ", no output" : ": \(read.sample)") : ""
+        s.tcpDiag = read.diag
         let tcp = read.sockets
         let listen = tcp.filter { $0.state == "LISTEN" }
         s.listeningOpen = Array(Set(listen.filter { !$0.isLoopback }.map { Socket(proto: "tcp", localHost: $0.localHost, localPort: $0.localPort, remoteHost: "*", remotePort: 0, state: "LISTEN") }))

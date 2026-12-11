@@ -107,6 +107,7 @@ enum Security {
         // 2. Listening
         r.section("2. Listening (what other devices could connect to)")
         let names = Net.processNames(["-iTCP", "-sTCP:LISTEN"])
+        if !snap.tcpDiag.isEmpty { r.add(.warn, "Connection list may be incomplete: \(snap.tcpDiag)") }
         if snap.listeningOpen.isEmpty {
             r.add(.ok, "Nothing listens on the network (only on this Mac itself)")
         } else {
