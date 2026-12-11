@@ -34,13 +34,11 @@ It changes nothing and never asks for an admin password. As a normal user, `lsof
 
 ## Install
 
-The repo is private, so install with [gh](https://cli.github.com) logged in:
-
 ```
-gh api repos/baldwinsung/macsec-menubar/contents/install.sh -H 'Accept: application/vnd.github.raw' | bash
+curl -fsSL https://raw.githubusercontent.com/baldwinsung/macsec-menubar/main/install.sh | bash
 ```
 
-or build from source (Xcode command line tools): `./build.sh`.
+It downloads the latest release, checks its SHA-256, installs to /Applications and opens it. Or build from source (Xcode command line tools): `./build.sh`.
 
 Releases are built by GitHub Actions on every push to main (`v<VERSION>.<commit count>`), signed with the same self-signed certificate as the other menu bar apps. **Help → Check for Updates** installs the latest release.
 
