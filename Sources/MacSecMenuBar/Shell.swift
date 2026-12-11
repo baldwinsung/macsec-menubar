@@ -8,6 +8,9 @@ import Foundation
 /// a missing tool or a timeout returns "". All checks are read-only and run
 /// as the logged-in user, without sudo.
 enum Shell {
+    /// Exit status of the most recent run (diagnostics only; not thread-exact).
+    static var lastStatus: Int32 = 0
+
     static func run(_ path: String, _ args: [String] = [], timeout: TimeInterval = 8) -> String {
         guard FileManager.default.isExecutableFile(atPath: path) else { return "" }
         let p = Process()
@@ -34,6 +37,7 @@ enum Shell {
             _ = done.wait(timeout: .now() + 2)
         }
         p.waitUntilExit()
+        lastStatus = p.terminationStatus
         lock.lock(); defer { lock.unlock() }
         return String(decoding: data, as: UTF8.self)
     }

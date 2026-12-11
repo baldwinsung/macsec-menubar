@@ -94,6 +94,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for c in s.inbound.prefix(5) { info(menu, "    \(c.remoteHost) → port \(c.localPort)") }
             for r in s.remoteSessions { info(menu, "⚠︎ Logged in remotely: \(r)") }
             info(menu, "Outgoing connections: \(s.outboundCount)")
+            if !s.tcpDiag.isEmpty { info(menu, "⚠︎ Couldn't read connections (\(s.tcpDiag.prefix(60)))") }
             switch (s.firewallOn, s.stealthOn) {
             case (false?, _): info(menu, "⚠︎ Firewall: OFF")
             case (true?, true?): info(menu, "Firewall: on, stealth on")
@@ -164,6 +165,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var t = "Network: \(k.summary)\nRouter: \(k.routerName)\(k.gatewayMAC.isEmpty ? "" : " (\(k.gatewayMAC))")\nPublic IP: \(k.publicIP)\n"
         t += "Listening on the network: " + (s.listeningOpen.isEmpty ? "nothing" : s.listeningOpen.map { "\($0.localPort)" }.joined(separator: ", ")) + "\n"
         t += "Incoming connections: \(s.inbound.count)\nOutgoing connections: \(s.outboundCount)\n"
+        if !s.tcpDiag.isEmpty { t += "Couldn't read connections: \(s.tcpDiag)\n" }
         t += "Firewall: \(s.firewallOn.map { $0 ? "on" : "OFF" } ?? "unknown"), stealth \(s.stealthOn.map { $0 ? "on" : "off" } ?? "unknown")\n"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(t, forType: .string)

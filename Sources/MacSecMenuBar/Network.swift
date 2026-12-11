@@ -43,7 +43,19 @@ let knownServices: [Int: String] = [
 enum Net {
     // MARK: sockets
 
-    static func tcpSockets() -> [Socket] { parseNetstat(Shell.lines("/usr/sbin/netstat", ["-an", "-p", "tcp"]), udp: false) }
+    static func tcpSockets() -> [Socket] { tcpRead().sockets }
+
+    /// TCP sockets plus what netstat actually returned, so an empty result can
+    /// be told apart from "no connections" (1.0.2 showed 0 on macOS 27.2.1).
+    struct TCPRead { var sockets: [Socket] = []; var lines = 0; var status: Int32 = 0; var sample = "" }
+    static func tcpRead() -> TCPRead {
+        let out = Shell.run("/usr/sbin/netstat", ["-an", "-p", "tcp"])
+        let status = Shell.lastStatus
+        let lines = out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let socks = parseNetstat(lines, udp: false)
+        return TCPRead(sockets: socks, lines: lines.count, status: status,
+                       sample: String(out.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160)))
+    }
     static func udpSockets() -> [Socket] { parseNetstat(Shell.lines("/usr/sbin/netstat", ["-an", "-p", "udp"]), udp: true) }
 
     static func parseNetstat(_ lines: [String], udp: Bool) -> [Socket] {
@@ -217,6 +229,7 @@ struct Snapshot {
     var listeningLocal = 0
     var inbound: [Socket] = []           // ESTABLISHED to one of our listening ports, from off-host
     var outboundCount = 0
+    var tcpDiag = ""                     // non-empty when netstat gave no TCP sockets
     var remoteSessions: [String] = []
     var firewallOn: Bool?
     var stealthOn: Bool?
@@ -228,7 +241,9 @@ struct Snapshot {
     static func take(fetchRouter: Bool, fetchPublicIP: Bool) -> Snapshot {
         var s = Snapshot()
         s.link = Net.link(fetchRouter: fetchRouter, fetchPublicIP: fetchPublicIP)
-        let tcp = Net.tcpSockets()
+        let read = Net.tcpRead()
+        s.tcpDiag = read.sockets.isEmpty ? "netstat exit \(read.status), \(read.lines) lines" + (read.sample.isEmpty ? ", no output" : ": \(read.sample)") : ""
+        let tcp = read.sockets
         let listen = tcp.filter { $0.state == "LISTEN" }
         s.listeningOpen = Array(Set(listen.filter { !$0.isLoopback }.map { Socket(proto: "tcp", localHost: $0.localHost, localPort: $0.localPort, remoteHost: "*", remotePort: 0, state: "LISTEN") }))
             .sorted { $0.localPort < $1.localPort }
