@@ -263,7 +263,18 @@ struct Snapshot {
     var listeningOpen: [Socket] = []     // TCP LISTEN not on loopback
     var listeningLocal = 0
     var inbound: [Socket] = []           // ESTABLISHED to one of our listening ports, from off-host
-    var outboundCount = 0
+    var outbound: [Socket] = []          // the other ESTABLISHED, to other machines
+    var outboundApps: [Int: Set<String>] = [:]  // local port -> app, from lsof
+    var outboundCount: Int { outbound.count }
+
+    /// "Safari → 1.2.3.4:443", sorted by app.
+    var outboundLines: [String] {
+        outbound.map { c in
+            let app = outboundApps[c.localPort]?.sorted().joined(separator: ", ") ?? "(system service)"
+            let host = c.remoteHost.contains(":") ? "[\(c.remoteHost)]" : c.remoteHost
+            return "\(app) → \(host):\(c.remotePort)"
+        }.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
     var tcpDiag = ""                     // non-empty when netstat gave no TCP sockets (says what was used instead)
     var remoteSessions: [String] = []
     var firewallOn: Bool?
@@ -286,7 +297,9 @@ struct Snapshot {
         let ports = Set(listen.map(\.localPort))
         let est = tcp.filter { $0.state == "ESTABLISHED" && !Socket.loopback($0.remoteHost) }
         s.inbound = est.filter { ports.contains($0.localPort) && !ports.contains($0.remotePort) }
-        s.outboundCount = est.count - s.inbound.count
+        let incoming = Set(s.inbound)
+        s.outbound = est.filter { !incoming.contains($0) }
+        if !s.outbound.isEmpty { s.outboundApps = Net.processNames(["-iTCP", "-sTCP:ESTABLISHED"]) }
         s.remoteSessions = Net.sessions().compactMap { sess in
             sess.remote.map { r in "\(sess.line.split(separator: " ").first ?? "?") from \(r)" }
         }
