@@ -23,6 +23,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var linkKey = ""
     var routerTitle = ""
     var publicIP = ""
+    var directIP = ""
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -58,9 +59,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.linkKey = key
                 self.routerTitle = s.link.gateway.isEmpty ? "" : Net.routerTitle(s.link.gateway)
                 self.publicIP = s.link.ip.isEmpty ? "" : Net.publicIP()
+                self.directIP = s.link.ip.isEmpty ? "" : Net.directPublicIP()
             }
             s.link.routerTitle = self.routerTitle
             s.link.publicIP = self.publicIP
+            s.link.directIP = self.directIP
             DispatchQueue.main.async {
                 self.snapshot = s
                 self.refreshing = false
@@ -85,7 +88,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !k.gateway.isEmpty {
                 info(menu, "Router: \(k.routerName)\(k.isLikelyHotspot ? " (hotspot)" : "")\(k.gatewayMAC.isEmpty ? "" : " · \(k.gatewayMAC)")")
             }
-            info(menu, "Public IP: \(k.publicIP.isEmpty ? "…" : k.publicIP)")
+            for line in k.publicIPLines { info(menu, line) }
             menu.addItem(.separator())
             let open = s.listeningOpen.map { p in knownServices[p.localPort].map { "\(p.localPort) \($0)" } ?? "\(p.localPort)" }
             info(menu, "Listening on the network: \(open.isEmpty ? "nothing" : "\(open.count) port\(open.count == 1 ? "" : "s")")")
@@ -165,7 +168,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func copySummary() {
         guard let s = snapshot else { return }
         let k = s.link
-        var t = "Network: \(k.summary)\nRouter: \(k.routerName)\(k.gatewayMAC.isEmpty ? "" : " (\(k.gatewayMAC))")\nPublic IP: \(k.publicIP)\n"
+        var t = "Network: \(k.summary)\nRouter: \(k.routerName)\(k.gatewayMAC.isEmpty ? "" : " (\(k.gatewayMAC))")\n\(k.publicIPLines.joined(separator: "\n"))\n"
         t += "Listening on the network: " + (s.listeningOpen.isEmpty ? "nothing" : s.listeningOpen.map { "\($0.localPort)" }.joined(separator: ", ")) + "\n"
         t += "Incoming connections: \(s.inbound.count)\nOutgoing connections: \(s.outboundCount)\n"
         for o in s.outboundLines { t += "    \(o)\n" }
@@ -204,7 +207,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Read-only\n", font: bold)
         add("It changes nothing and never asks for an admin password. Without admin rights it can name only your own apps' sockets; system services show as \"(system service)\".\n\n", font: body)
         add("Privacy\n", font: bold)
-        add("No analytics. Network use: your router's web page title, your public IP from myip.baldwinsung.com, and the update check against GitHub.\n\n", font: body)
+        add("No analytics. Network use: your router's web page title, your public IP from myip.baldwinsung.com (directly and through any proxy), and the update check against GitHub.\n\n", font: body)
         add("Source code (MIT License)", font: body, link: AppDelegate.repoURL)
         add("\nRequires macOS 13 or later.", font: body)
         AppDelegate.bringToFront()

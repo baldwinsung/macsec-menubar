@@ -94,7 +94,7 @@ enum Security {
             if !k.dhcpServer.isEmpty { r.add(.info, "DHCP server: \(k.dhcpServer)\(k.leaseSeconds > 0 ? ", lease \(k.leaseSeconds / 3600) h" : "")") }
             if !k.domain.isEmpty { r.add(.info, "DHCP domain: \(k.domain)") }
             if !k.dns.isEmpty { r.add(.info, "DNS servers (from DHCP): \(k.dns.joined(separator: ", "))") }
-            r.add(.info, "Public IP (as the internet sees you): \(k.publicIP.isEmpty ? "unknown (no answer from \(Net.publicIPURL.host ?? ""))" : k.publicIP)")
+            for line in k.publicIPLines { r.add(.info, line) }
             let vpn = Net.vpns()
             r.add(.info, vpn.isEmpty ? "VPN: none connected" : "VPN connected: \(vpn.joined(separator: ", "))")
 
@@ -111,7 +111,7 @@ enum Security {
 
         // 2. Listening
         r.section("2. Listening (what other devices could connect to)")
-        let names = Net.processNames(["-iTCP", "-sTCP:LISTEN"])
+        let names = snap.listenApps
         if !snap.tcpDiag.isEmpty { r.add(.warn, "Connection list may be incomplete: \(snap.tcpDiag)") }
         if snap.listeningOpen.isEmpty {
             r.add(.ok, "Nothing listens on the network (only on this Mac itself)")
@@ -148,9 +148,8 @@ enum Security {
                 r.add(.info, "Local session: \(s.line)")
             }
         }
-        let outNames = Net.processNames(["-iTCP", "-sTCP:ESTABLISHED"])
-        let apps = Set(outNames.values.flatMap { $0 }).sorted()
-        r.add(.info, "Outgoing connections: \(snap.outboundCount)\(apps.isEmpty ? "" : " — your apps: " + apps.prefix(15).joined(separator: ", ") + (apps.count > 15 ? ", …" : ""))")
+        let apps = Set(snap.outboundApps.values.flatMap { $0 }).sorted()
+        r.add(.info, "Outgoing connections: \(snap.outboundCount)\(apps.isEmpty ? "" : " — apps: " + apps.prefix(15).joined(separator: ", ") + (apps.count > 15 ? ", …" : ""))")
 
         // 4. Protection
         r.section("4. macOS protection")

@@ -61,8 +61,8 @@ It refreshes every 60 seconds.
 |---|---|
 | Network: Wi-Fi · 192.168.1.23 via 192.168.1.1 | default route, `ipconfig getifaddr`, `networksetup -listallhardwareports` |
 | Router: … (hotspot) · aa:bb:… | the router's own web page title, DHCP domain, `arp` |
-| Public IP | https://myip.baldwinsung.com (through the system proxy settings) |
-| Listening on the network | `netstat -an -p tcp` LISTEN sockets not on 127.0.0.1 / ::1 |
+| Public IP | https://myip.baldwinsung.com, asked directly and through the system proxy settings; two lines when the answers differ |
+| Listening on the network | `nettop` (else `netstat`, else `lsof`) LISTEN sockets not on 127.0.0.1 / ::1 |
 | Incoming connections | ESTABLISHED sockets to one of those listening ports, from another machine |
 | Logged in remotely | `who` sessions with a remote host |
 | Outgoing connections | the other ESTABLISHED sockets |
@@ -74,11 +74,11 @@ into a chat or a ticket.
 ## 👀 Read-only, by design
 
 It **changes nothing** and **never asks for an admin password**. It only
-reads what macOS already shows any user: `netstat`, `lsof`, `ifconfig`,
+reads what macOS already shows any user: `nettop`, `netstat`, `lsof`, `ifconfig`,
 `socketfilterfw`, `fdesetup`, `csrutil`, `spctl` and friends.
 
-- As a normal user, `lsof` sees only your own processes, so system services
-  are labelled "(system service)".
+- TCP connections come from `nettop`, which names every process. If it and
+  `netstat` give nothing, `lsof` shows only your own apps, and the menu says so.
 - macOS may ask for **Local Network** access the first time. That's only to
   read the router's web page title, so it can tell you *which* hotspot you're on.
 

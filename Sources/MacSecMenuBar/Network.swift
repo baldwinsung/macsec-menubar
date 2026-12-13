@@ -14,6 +14,7 @@ struct Socket: Hashable {
     let remoteHost: String
     let remotePort: Int
     let state: String      // LISTEN, ESTABLISHED, "" for udp
+    var app = ""           // process name, when the source gives it (nettop)
 
     var isLoopback: Bool { Socket.loopback(localHost) }
     static func loopback(_ h: String) -> Bool {
@@ -45,23 +46,81 @@ enum Net {
 
     /// TCP sockets plus where they came from, so an empty result can be told
     /// apart from "no connections" (1.0.2 and 1.1 showed 0 on macOS 27.2.1).
-    /// netstat first (sees every process); if it gives nothing, lsof, which
-    /// without root sees only this user's processes.
+    /// nettop first (every process, with names, without root), then netstat
+    /// (silent inside the app on macOS 27.2.1, though it works in Terminal),
+    /// then lsof, which without root sees only this user's processes.
     struct TCPRead { var sockets: [Socket] = []; var diag = "" }
     static func tcpRead() -> TCPRead {
+        let nt = Shell.exec("/usr/bin/nettop", ["-m", "tcp", "-n", "-x", "-L", "1"])
+        let ntsocks = parseNettop(nt.lines)
+        if !ntsocks.isEmpty { return TCPRead(sockets: fullNames(ntsocks)) }
         let ns = Shell.exec("/usr/sbin/netstat", ["-an", "-p", "tcp"])
         let socks = parseNetstat(ns.lines, udp: false)
         if !socks.isEmpty { return TCPRead(sockets: socks) }
         let nsWhy = ns.describe + (ns.error == nil && !ns.out.isEmpty ? ": " + String(ns.out.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)) : "")
         let lo = Shell.exec("/usr/sbin/lsof", ["-nP", "+c", "0", "-iTCP"])
         let lsocks = parseLsof(lo.lines, udp: false)
-        if !lsocks.isEmpty { return TCPRead(sockets: lsocks, diag: "netstat gave nothing (\(nsWhy)); showing lsof, your own apps only") }
-        return TCPRead(diag: "netstat: \(nsWhy); lsof: \(lo.describe)")
+        if !lsocks.isEmpty { return TCPRead(sockets: lsocks, diag: "netstat gave nothing (\(nsWhy)); showing lsof, your own apps only (nettop: \(nt.describe))") }
+        return TCPRead(diag: "nettop: \(nt.describe); netstat: \(nsWhy); lsof: \(lo.describe)")
     }
     static func tcpSockets() -> [Socket] { tcpRead().sockets }
     static func udpSockets() -> [Socket] {
         let s = parseNetstat(Shell.lines("/usr/sbin/netstat", ["-an", "-p", "udp"]), udp: true)
         return s.isEmpty ? parseLsof(Shell.lines("/usr/sbin/lsof", ["-nP", "+c", "0", "-iUDP"]), udp: true) : s
+    }
+
+    /// nettop's CSV: a "name.pid" row per process, followed by its sockets as
+    /// "tcp4 10.0.0.5:52344<->1.2.3.4:443,en0,Established,..." (tcp6 puts a
+    /// dot before the port).
+    static func parseNettop(_ lines: [String]) -> [Socket] {
+        var app = ""
+        var out: [Socket] = []
+        for line in lines {
+            let f = line.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+            guard f.count > 3 else { continue }
+            let name = f[1]
+            guard name.hasPrefix("tcp4 ") || name.hasPrefix("tcp6 ") else {
+                app = name                  // "Mail.706"
+                continue
+            }
+            let proto = String(name.prefix(4))
+            let ends = String(name.dropFirst(5)).components(separatedBy: "<->")
+            func endpoint(_ e: String) -> (String, Int)? {
+                guard let c = e.lastIndex(of: proto == "tcp4" ? ":" : ".") else { return nil }
+                let port = String(e[e.index(after: c)...])
+                if port == "*" { return (String(e[..<c]), 0) }
+                guard let p = Int(port) else { return nil }
+                return (String(e[..<c]), p)
+            }
+            guard ends.count == 2, let l = endpoint(ends[0]), let rem = endpoint(ends[1]) else { continue }
+            let state = f[3] == "Listen" ? "LISTEN" : f[3].uppercased()
+            out.append(Socket(proto: proto, localHost: l.0, localPort: l.1,
+                              remoteHost: rem.0, remotePort: rem.1, state: state, app: app))
+        }
+        return out
+    }
+
+    /// nettop cuts names short ("com.apple.WebKi.810"): look the pid up in ps.
+    static func fullNames(_ sockets: [Socket]) -> [Socket] {
+        var names: [String: String] = [:]
+        for line in Shell.lines("/bin/ps", ["-axo", "pid=,comm="]) {
+            let f = line.split(separator: " ", maxSplits: 1).map(String.init)
+            if f.count == 2 { names[f[0]] = (f[1] as NSString).lastPathComponent }
+        }
+        return sockets.map { sock in
+            var x = sock
+            if let dot = x.app.lastIndex(of: ".") {
+                x.app = names[String(x.app[x.app.index(after: dot)...])] ?? String(x.app[..<dot])
+            }
+            return x
+        }
+    }
+
+    /// Local port -> names, from sockets that carry them.
+    static func appNames(_ sockets: [Socket]) -> [Int: Set<String>] {
+        var out: [Int: Set<String>] = [:]
+        for s in sockets where !s.app.isEmpty { out[s.localPort, default: []].insert(s.app) }
+        return out
     }
 
     /// lsof -nP -iTCP: COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME [(STATE)],
@@ -145,7 +204,16 @@ enum Net {
         var domain = ""
         var leaseSeconds = 0
         var routerTitle = ""    // <title> of the router's web page
-        var publicIP = ""
+        var publicIP = ""      // through the system proxy settings
+        var directIP = ""      // bypassing any proxy
+
+        /// One line when both ways agree, else one for each.
+        var publicIPLines: [String] {
+            if publicIP.isEmpty && directIP.isEmpty { return ["Public IP: unknown"] }
+            if publicIP == directIP { return ["Public IP: \(publicIP)"] }
+            return ["Public IP (direct): \(directIP.isEmpty ? "no answer (blocked?)" : directIP)",
+                    "Public IP (via proxy): \(publicIP.isEmpty ? "no answer" : publicIP)"]
+        }
 
         var summary: String {
             guard !ip.isEmpty else { return "No network" }
@@ -192,7 +260,10 @@ enum Net {
             if let i = a.firstIndex(of: "at"), i + 1 < a.count { k.gatewayMAC = a[i + 1] }
         }
         if fetchRouter && !k.gateway.isEmpty { k.routerTitle = routerTitle(k.gateway) }
-        if fetchPublicIP { k.publicIP = publicIP() }
+        if fetchPublicIP {
+            k.publicIP = publicIP()
+            k.directIP = directPublicIP()
+        }
         return k
     }
 
@@ -232,6 +303,15 @@ enum Net {
         return ip
     }
 
+    /// curl ignores the macOS proxy settings, so with --noproxy this is the
+    /// address of the network itself. "" when direct traffic is blocked.
+    static func directPublicIP() -> String {
+        let r = Shell.exec("/usr/bin/curl", ["-fs", "-m", "6", "--noproxy", "*", "-A", "MacSecMenuBar", publicIPURL.absoluteString])
+        let ip = r.out.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ok = r.error == nil && r.status == 0 && !ip.isEmpty && ip.count <= 45 && ip.allSatisfy { $0.isHexDigit || $0 == "." || $0 == ":" }
+        return ok ? ip : ""
+    }
+
     /// Other devices this Mac has talked to on the local network (ARP cache).
     static func neighbors(interface: String, excluding: Set<String>) -> [(ip: String, mac: String)] {
         Shell.lines("/usr/sbin/arp", ["-an"]).compactMap { l in
@@ -264,7 +344,8 @@ struct Snapshot {
     var listeningLocal = 0
     var inbound: [Socket] = []           // ESTABLISHED to one of our listening ports, from off-host
     var outbound: [Socket] = []          // the other ESTABLISHED, to other machines
-    var outboundApps: [Int: Set<String>] = [:]  // local port -> app, from lsof
+    var outboundApps: [Int: Set<String>] = [:]  // local port -> app
+    var listenApps: [Int: Set<String>] = [:]
     var outboundCount: Int { outbound.count }
 
     /// "Safari → 1.2.3.4:443", sorted by app.
@@ -275,7 +356,7 @@ struct Snapshot {
             return "\(app) → \(host):\(c.remotePort)"
         }.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
-    var tcpDiag = ""                     // non-empty when netstat gave no TCP sockets (says what was used instead)
+    var tcpDiag = ""                     // non-empty when only lsof (or nothing) could list sockets
     var remoteSessions: [String] = []
     var firewallOn: Bool?
     var stealthOn: Bool?
@@ -299,7 +380,10 @@ struct Snapshot {
         s.inbound = est.filter { ports.contains($0.localPort) && !ports.contains($0.remotePort) }
         let incoming = Set(s.inbound)
         s.outbound = est.filter { !incoming.contains($0) }
-        if !s.outbound.isEmpty { s.outboundApps = Net.processNames(["-iTCP", "-sTCP:ESTABLISHED"]) }
+        s.listenApps = Net.appNames(listen)
+        if s.listenApps.isEmpty { s.listenApps = Net.processNames(["-iTCP", "-sTCP:LISTEN"]) }
+        s.outboundApps = Net.appNames(s.outbound)
+        if s.outboundApps.isEmpty && !s.outbound.isEmpty { s.outboundApps = Net.processNames(["-iTCP", "-sTCP:ESTABLISHED"]) }
         s.remoteSessions = Net.sessions().compactMap { sess in
             sess.remote.map { r in "\(sess.line.split(separator: " ").first ?? "?") from \(r)" }
         }
