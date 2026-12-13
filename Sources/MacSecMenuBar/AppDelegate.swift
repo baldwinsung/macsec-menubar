@@ -86,7 +86,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let k = s.link
             info(menu, "Network: \(k.summary)")
             if !k.gateway.isEmpty {
-                info(menu, "Router: \(k.routerName)\(k.isLikelyHotspot ? " (hotspot)" : "")\(k.gatewayMAC.isEmpty ? "" : " · \(k.gatewayMAC)")")
+                info(menu, "Router: \(k.routerLabel)\(k.isLikelyHotspot ? " (hotspot)" : "")\(k.gatewayMAC.isEmpty ? "" : " · \(k.gatewayMAC)")")
             }
             for line in k.publicIPLines { info(menu, line) }
             menu.addItem(.separator())
@@ -168,7 +168,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func copySummary() {
         guard let s = snapshot else { return }
         let k = s.link
-        var t = "Network: \(k.summary)\nRouter: \(k.routerName)\(k.gatewayMAC.isEmpty ? "" : " (\(k.gatewayMAC))")\n\(k.publicIPLines.joined(separator: "\n"))\n"
+        var t = "Network: \(k.summary)\nRouter: \(k.routerLabel)\(k.gatewayMAC.isEmpty ? "" : " · \(k.gatewayMAC)")\n\(k.publicIPLines.joined(separator: "\n"))\n"
         t += "Listening on the network: " + (s.listeningOpen.isEmpty ? "nothing" : s.listeningOpen.map { "\($0.localPort)" }.joined(separator: ", ")) + "\n"
         t += "Incoming connections: \(s.inbound.count)\nOutgoing connections: \(s.outboundCount)\n"
         for o in s.outboundLines { t += "    \(o)\n" }

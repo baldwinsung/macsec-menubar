@@ -224,6 +224,10 @@ enum Net {
             if !domain.isEmpty { return domain }
             return gateway.isEmpty ? "unknown" : gateway
         }
+        /// "name (ip)", or just the ip when there's no name.
+        var routerLabel: String {
+            gateway.isEmpty || routerName == gateway ? routerName : "\(routerName) (\(gateway))"
+        }
         var isLikelyHotspot: Bool {
             let t = (routerTitle + " " + domain + " " + port).lowercased()
             return ["mifi", "hotspot", "jetpack", "inseego", "iphone", "android", "nighthawk m", "orbic"].contains { t.contains($0) }
