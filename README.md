@@ -65,7 +65,7 @@ It refreshes every 60 seconds.
 | Listening on the network | `nettop` (else `netstat`, else `lsof`) LISTEN sockets not on 127.0.0.1 / ::1 |
 | Incoming connections | ESTABLISHED sockets to one of those listening ports, from another machine |
 | Logged in remotely | `who` sessions with a remote host |
-| Outgoing connections | the other ESTABLISHED sockets |
+| Outgoing connections | the other ESTABLISHED sockets, not counting this app's own; repeats to the same address show once with ×N |
 | Firewall | `socketfilterfw` |
 
 **Copy Summary** (⌘C) puts those lines on the clipboard, handy for pasting

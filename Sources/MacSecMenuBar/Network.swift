@@ -83,6 +83,7 @@ enum Net {
                 app = name                  // "Mail.706"
                 continue
             }
+            if app.hasSuffix(".\(getpid())") { continue }   // our own sockets
             let proto = String(name.prefix(4))
             let ends = String(name.dropFirst(5)).components(separatedBy: "<->")
             func endpoint(_ e: String) -> (String, Int)? {
@@ -137,7 +138,7 @@ enum Net {
         return lines.dropFirst().compactMap { line in
             let f = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
             let want = udp ? "UDP" : "TCP"
-            guard f.count >= 9, f[7] == want else { return nil }
+            guard f.count >= 9, f[7] == want, f[1] != String(getpid()) else { return nil }
             let ends = f[8].components(separatedBy: "->")
             guard let l = endpoint(Substring(ends[0])) else { return nil }
             var rem: (String, Int) = ("*", 0)
@@ -376,13 +377,16 @@ struct Snapshot {
     var listenApps: [Int: Set<String>] = [:]
     var outboundCount: Int { outbound.count }
 
-    /// "Safari → 1.2.3.4:443", sorted by app.
+    /// "Safari → 1.2.3.4:443", sorted by app; repeats become one line with "×5".
     var outboundLines: [String] {
-        outbound.map { c in
+        let each = outbound.map { c in
             let app = outboundApps[c.localPort]?.sorted().joined(separator: ", ") ?? "(system service)"
             let host = c.remoteHost.contains(":") ? "[\(c.remoteHost)]" : c.remoteHost
             return "\(app) → \(host):\(c.remotePort)"
-        }.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        }
+        return Dictionary(each.map { ($0, 1) }, uniquingKeysWith: +)
+            .sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
+            .map { $0.value > 1 ? "\($0.key) ×\($0.value)" : $0.key }
     }
     var tcpDiag = ""                     // non-empty when only lsof (or nothing) could list sockets
     var remoteSessions: [String] = []
