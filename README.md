@@ -1,22 +1,44 @@
-# 🛡️ MacSecMenuBar
+<p align="center">
+  <img src="screenshots/banner.png" alt="MacSecMenuBar: is my Mac safe on this network?" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/baldwinsung/macsec-menubar/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/baldwinsung/macsec-menubar?color=2ea043"></a>
+  <a href="https://github.com/baldwinsung/macsec-menubar/actions/workflows/build.yml"><img alt="Build" src="https://github.com/baldwinsung/macsec-menubar/actions/workflows/build.yml/badge.svg"></a>
+  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple">
+  <img alt="Swift" src="https://img.shields.io/badge/Swift-native-F05138?logo=swift&logoColor=white">
+  <img alt="Read-only, no sudo" src="https://img.shields.io/badge/read--only-no%20sudo-1f6feb">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-8957e5"></a>
+</p>
 
 **Is my Mac safe on this network?** A tiny native macOS menu bar app that
 answers that at a glance, and runs a full **read-only** security check
-whenever you ask.
+whenever you ask. Built for travelling: hotel Wi-Fi, airport lounges, a MiFi
+hotspot, a phone tether.
 
-Built for travelling: hotel Wi-Fi, airport lounges, a MiFi hotspot, a phone
-tether. Join a network, glance at the shield, and you know:
+```bash
+curl -fsSL https://raw.githubusercontent.com/baldwinsung/macsec-menubar/main/install.sh | bash
+```
 
-- 📡 **Where you are**: which network, your IP, the router or hotspot by
-  name and MAC, and the public IP the internet sees.
-- 👂 **What's listening**: every port other devices on this network could
-  connect to, and which app or macOS service owns it.
-- 🔌 **Who's connected**: incoming connections, remote logins, and how many
-  outgoing connections your apps hold.
-- 🔥 **Your defences**: firewall and stealth mode, right in the menu.
+| Glance at the menu | Run the full check (⌘R) |
+|:---:|:---:|
+| <img src="screenshots/macsec-menubar.png" width="420" alt="Mock-up of the menu: network, router, public IP, listening ports, outgoing connections and firewall state"> | <img src="screenshots/report.png" width="420" alt="Mock-up of the security check window: network, listening, connections, protections and suggestions"> |
 
-The shield gets an exclamation mark ⚠︎ when the firewall is off, something
-is connected **in**, or someone is logged in remotely.
+<sub>Mock-ups with made-up values.</sub>
+
+## ✨ What you get
+
+| | |
+|---|---|
+| 📡 **Where you are** | Network, your IP, the router or hotspot by name, IP and MAC, and the public IP the internet sees |
+| 👂 **What's listening** | Every port other devices on this network could connect to, and what's behind it |
+| 🔌 **Who's connected** | Incoming connections, remote logins, and each app's outgoing connections, system services included |
+| 🔥 **Your defences** | Firewall and stealth mode right in the menu; FileVault, SIP, Gatekeeper and more in the full check |
+| 💡 **What to do** | Every warning comes with a plain-English fix |
+| 🤫 **No snooping** | No analytics, no admin password, changes nothing |
+
+The shield turns into ⚠︎ when the firewall is off, something is connected
+**in**, or someone is logged in remotely.
 
 > ⚠️ **Disclaimer:** This software is provided "as is", without warranty of any kind. The author(s) are not liable for any damages or issues arising from the use of this software. Use at your own risk. See [LICENSE](LICENSE) for full details.
 
@@ -24,9 +46,7 @@ is connected **in**, or someone is logged in remotely.
 
 ---
 
-<img src="screenshots/macsec-menubar.png" width="460" alt="Mock-up of the menu: network, router, public IP, listening ports, connections and firewall state (made-up values)">
-
-## Install / upgrade
+## 📦 Install / upgrade
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/baldwinsung/macsec-menubar/main/install.sh | bash
@@ -97,6 +117,6 @@ More menu bar apps: [proxy-menubar](https://github.com/baldwinsung/proxy-menubar
 [toner-menubar](https://github.com/baldwinsung/toner-menubar),
 [windowlayout-menubar](https://github.com/baldwinsung/windowlayout-menubar).
 
-## License
+## 📄 License
 
 MIT
