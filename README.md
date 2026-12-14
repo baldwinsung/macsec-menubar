@@ -61,7 +61,7 @@ It refreshes every 60 seconds.
 |---|---|
 | Network: Wi-Fi · 192.168.1.23 via 192.168.1.1 | default route, `ipconfig getifaddr`, `networksetup -listallhardwareports` |
 | Router: … (hotspot) · aa:bb:… | the router's own web page title, DHCP domain, `arp` |
-| Public IP | https://myip.baldwinsung.com, asked directly and through the system proxy settings; two lines when the answers differ |
+| Public IP | https://myip.baldwinsung.com, asked directly and through the system proxy settings; two lines when the answers differ. If direct is blocked, also asks https://1.1.1.1/cdn-cgi/trace through the proxy |
 | Listening on the network | `nettop` (else `netstat`, else `lsof`) LISTEN sockets not on 127.0.0.1 / ::1 |
 | Incoming connections | ESTABLISHED sockets to one of those listening ports, from another machine |
 | Logged in remotely | `who` sessions with a remote host |

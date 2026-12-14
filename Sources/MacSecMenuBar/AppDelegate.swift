@@ -24,6 +24,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var routerTitle = ""
     var publicIP = ""
     var directIP = ""
+    var homeIP = ""
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -60,10 +61,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.routerTitle = s.link.gateway.isEmpty ? "" : Net.routerTitle(s.link.gateway)
                 self.publicIP = s.link.ip.isEmpty ? "" : Net.publicIP()
                 self.directIP = s.link.ip.isEmpty ? "" : Net.directPublicIP()
+                self.homeIP = self.directIP.isEmpty && !self.publicIP.isEmpty ? Net.traceIP() : ""
             }
             s.link.routerTitle = self.routerTitle
             s.link.publicIP = self.publicIP
             s.link.directIP = self.directIP
+            s.link.homeIP = self.homeIP
             DispatchQueue.main.async {
                 self.snapshot = s
                 self.refreshing = false
@@ -207,7 +210,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Read-only\n", font: bold)
         add("It changes nothing and never asks for an admin password. Without admin rights it can name only your own apps' sockets; system services show as \"(system service)\".\n\n", font: body)
         add("Privacy\n", font: bold)
-        add("No analytics. Network use: your router's web page title, your public IP from myip.baldwinsung.com (directly and through any proxy), and the update check against GitHub.\n\n", font: body)
+        add("No analytics. Network use: your router's web page title, your public IP from myip.baldwinsung.com (directly and through any proxy; from 1.1.1.1 if direct is blocked), and the update check against GitHub.\n\n", font: body)
         add("Source code (MIT License)", font: body, link: AppDelegate.repoURL)
         add("\nRequires macOS 13 or later.", font: body)
         AppDelegate.bringToFront()

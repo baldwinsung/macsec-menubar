@@ -206,11 +206,15 @@ enum Net {
         var routerTitle = ""    // <title> of the router's web page
         var publicIP = ""      // through the system proxy settings
         var directIP = ""      // bypassing any proxy
+        var homeIP = ""        // direct is blocked: what 1.1.1.1 sees, asked through the proxy
 
         /// One line when both ways agree, else one for each.
         var publicIPLines: [String] {
             if publicIP.isEmpty && directIP.isEmpty { return ["Public IP: unknown"] }
             if publicIP == directIP { return ["Public IP: \(publicIP)"] }
+            if directIP.isEmpty && !homeIP.isEmpty && homeIP != publicIP {
+                return ["Public IP (home, via proxy): \(homeIP)", "Public IP (via proxy): \(publicIP)"]
+            }
             return ["Public IP (direct): \(directIP.isEmpty ? "no answer (blocked?)" : directIP)",
                     "Public IP (via proxy): \(publicIP.isEmpty ? "no answer" : publicIP)"]
         }
@@ -267,6 +271,7 @@ enum Net {
         if fetchPublicIP {
             k.publicIP = publicIP()
             k.directIP = directPublicIP()
+            if k.directIP.isEmpty && !k.publicIP.isEmpty { k.homeIP = traceIP() }
         }
         return k
     }
@@ -302,6 +307,25 @@ enum Net {
         URLSession.shared.dataTask(with: req) { data, _, _ in
             defer { sem.signal() }
             if let d = data { ip = String(decoding: d.prefix(64), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
+        }.resume()
+        _ = sem.wait(timeout: .now() + 8)
+        return ip
+    }
+
+    /// Some proxies send 1.1.1.1 straight out their own connection while
+    /// everything else leaves elsewhere; then this is the network's address.
+    /// Uses the system proxy settings. The reply is "key=value" lines.
+    static func traceIP() -> String {
+        var ip = ""
+        let sem = DispatchSemaphore(value: 0)
+        var req = URLRequest(url: URL(string: "https://1.1.1.1/cdn-cgi/trace")!, timeoutInterval: 6)
+        req.setValue("MacSecMenuBar", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            defer { sem.signal() }
+            guard let d = data else { return }
+            for line in String(decoding: d.prefix(2048), as: UTF8.self).split(separator: "\n") where line.hasPrefix("ip=") {
+                ip = String(line.dropFirst(3))
+            }
         }.resume()
         _ = sem.wait(timeout: .now() + 8)
         return ip
